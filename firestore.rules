@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isTimestamp(val) {
+      return val is timestamp;
+    }
+
+    // Match /users/{userId} document (Deny direct root document writes/reads)
+    match /users/{userId} {
+      allow read, write: if false;
+
+      // Teams subcollection
+      match /teams/{teamId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['name', 'shortName', 'logoUrl', 'primaryColor', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['name', 'shortName', 'createdAt', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.shortName is string
+          && request.resource.data.shortName.size() >= 2
+          && request.resource.data.shortName.size() <= 5
+          && isTimestamp(request.resource.data.createdAt)
+          && isTimestamp(request.resource.data.updatedAt)
+          && (!('logoUrl' in request.resource.data) || request.resource.data.logoUrl == null || (request.resource.data.logoUrl is string && request.resource.data.logoUrl.size() <= 500))
+          && (!('primaryColor' in request.resource.data) || (request.resource.data.primaryColor is string && request.resource.data.primaryColor.size() <= 20));
+
+        allow update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['name', 'shortName', 'logoUrl', 'primaryColor', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['name', 'shortName', 'createdAt', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.shortName is string
+          && request.resource.data.shortName.size() >= 2
+          && request.resource.data.shortName.size() <= 5
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isTimestamp(request.resource.data.updatedAt)
+          && (!('logoUrl' in request.resource.data) || request.resource.data.logoUrl == null || (request.resource.data.logoUrl is string && request.resource.data.logoUrl.size() <= 500))
+          && (!('primaryColor' in request.resource.data) || (request.resource.data.primaryColor is string && request.resource.data.primaryColor.size() <= 20));
+
+        // Owner can delete team. Client-side application layer prevents deleting non-empty teams.
+        allow delete: if isOwner(userId);
+
+        // Players subcollection under each team
+        match /players/{playerId} {
+          allow read: if isOwner(userId);
+
+          allow create: if isOwner(userId)
+            && request.resource.data.keys().hasOnly(['name', 'jerseyNumber', 'role', 'battingStyle', 'bowlingStyle', 'createdAt', 'updatedAt'])
+            && request.resource.data.keys().hasAll(['name', 'role', 'battingStyle', 'bowlingStyle', 'createdAt', 'updatedAt'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 60
+            && request.resource.data.role in ['Batsman', 'Bowler', 'All-rounder', 'Wicketkeeper']
+            && request.resource.data.battingStyle in ['Right', 'Left']
+            && request.resource.data.bowlingStyle in ['Pace', 'Spin', 'None']
+            && isTimestamp(request.resource.data.createdAt)
+            && isTimestamp(request.resource.data.updatedAt)
+            && (
+              !('jerseyNumber' in request.resource.data)
+              || request.resource.data.jerseyNumber == null
+              || (request.resource.data.jerseyNumber is int && request.resource.data.jerseyNumber >= 0 && request.resource.data.jerseyNumber <= 99)
+            );
+
+          allow update: if isOwner(userId)
+            && request.resource.data.keys().hasOnly(['name', 'jerseyNumber', 'role', 'battingStyle', 'bowlingStyle', 'createdAt', 'updatedAt'])
+            && request.resource.data.keys().hasAll(['name', 'role', 'battingStyle', 'bowlingStyle', 'createdAt', 'updatedAt'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 60
+            && request.resource.data.role in ['Batsman', 'Bowler', 'All-rounder', 'Wicketkeeper']
+            && request.resource.data.battingStyle in ['Right', 'Left']
+            && request.resource.data.bowlingStyle in ['Pace', 'Spin', 'None']
+            && request.resource.data.createdAt == resource.data.createdAt
+            && isTimestamp(request.resource.data.updatedAt)
+            && (
+              !('jerseyNumber' in request.resource.data)
+              || request.resource.data.jerseyNumber == null
+              || (request.resource.data.jerseyNumber is int && request.resource.data.jerseyNumber >= 0 && request.resource.data.jerseyNumber <= 99)
+            );
+
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      // Matches collection under each user: /users/{userId}/matches/{matchId}
+      match /matches/{matchId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'title', 'venue', 'date', 'format', 'overs', 'status',
+            'teamA', 'teamB', 'teamAPlayingXI', 'teamBPlayingXI',
+            'tossWinnerId', 'tossDecision', 'battingFirstTeamId', 'bowlingFirstTeamId',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'title', 'venue', 'date', 'format', 'overs', 'status',
+            'teamA', 'teamB', 'teamAPlayingXI', 'teamBPlayingXI',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.venue is string
+          && request.resource.data.venue.size() > 0
+          && request.resource.data.venue.size() <= 100
+          && request.resource.data.date is string
+          && request.resource.data.date.size() > 0
+          && request.resource.data.date.size() <= 50
+          && request.resource.data.format in ['T10', 'T20', 'ODI', 'Custom']
+          && request.resource.data.overs is int
+          && request.resource.data.overs >= 1
+          && request.resource.data.overs <= 50
+          && request.resource.data.status in ['draft', 'ready', 'cancelled']
+          && request.resource.data.teamA is map
+          && request.resource.data.teamB is map
+          && request.resource.data.teamA.id is string
+          && request.resource.data.teamB.id is string
+          && request.resource.data.teamA.id != request.resource.data.teamB.id
+          && request.resource.data.teamA.name is string
+          && request.resource.data.teamB.name is string
+          && request.resource.data.teamA.shortName is string
+          && request.resource.data.teamB.shortName is string
+          && request.resource.data.teamAPlayingXI is list
+          && request.resource.data.teamBPlayingXI is list
+          && request.resource.data.teamAPlayingXI.size() <= 11
+          && request.resource.data.teamBPlayingXI.size() <= 11
+          && (
+            request.resource.data.status != 'ready'
+            || (
+              request.resource.data.teamAPlayingXI.size() == 11
+              && request.resource.data.teamBPlayingXI.size() == 11
+              && request.resource.data.tossWinnerId is string
+              && (
+                request.resource.data.tossWinnerId == request.resource.data.teamA.id
+                || request.resource.data.tossWinnerId == request.resource.data.teamB.id
+              )
+              && request.resource.data.tossDecision in ['bat', 'bowl']
+              && request.resource.data.battingFirstTeamId is string
+              && request.resource.data.bowlingFirstTeamId is string
+            )
+          )
+          && isTimestamp(request.resource.data.createdAt)
+          && isTimestamp(request.resource.data.updatedAt);
+
+        allow update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'title', 'venue', 'date', 'format', 'overs', 'status',
+            'teamA', 'teamB', 'teamAPlayingXI', 'teamBPlayingXI',
+            'tossWinnerId', 'tossDecision', 'battingFirstTeamId', 'bowlingFirstTeamId',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'title', 'venue', 'date', 'format', 'overs', 'status',
+            'teamA', 'teamB', 'teamAPlayingXI', 'teamBPlayingXI',
+            'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.venue is string
+          && request.resource.data.venue.size() > 0
+          && request.resource.data.venue.size() <= 100
+          && request.resource.data.date is string
+          && request.resource.data.date.size() > 0
+          && request.resource.data.date.size() <= 50
+          && request.resource.data.format in ['T10', 'T20', 'ODI', 'Custom']
+          && request.resource.data.overs is int
+          && request.resource.data.overs >= 1
+          && request.resource.data.overs <= 50
+          && request.resource.data.status in ['draft', 'ready', 'cancelled']
+          && request.resource.data.teamA is map
+          && request.resource.data.teamB is map
+          && request.resource.data.teamA.id is string
+          && request.resource.data.teamB.id is string
+          && request.resource.data.teamA.id != request.resource.data.teamB.id
+          && request.resource.data.teamA.name is string
+          && request.resource.data.teamB.name is string
+          && request.resource.data.teamA.shortName is string
+          && request.resource.data.teamB.shortName is string
+          && request.resource.data.teamAPlayingXI is list
+          && request.resource.data.teamBPlayingXI is list
+          && request.resource.data.teamAPlayingXI.size() <= 11
+          && request.resource.data.teamBPlayingXI.size() <= 11
+          && (
+            request.resource.data.status != 'ready'
+            || (
+              request.resource.data.teamAPlayingXI.size() == 11
+              && request.resource.data.teamBPlayingXI.size() == 11
+              && request.resource.data.tossWinnerId is string
+              && (
+                request.resource.data.tossWinnerId == request.resource.data.teamA.id
+                || request.resource.data.tossWinnerId == request.resource.data.teamB.id
+              )
+              && request.resource.data.tossDecision in ['bat', 'bowl']
+              && request.resource.data.battingFirstTeamId is string
+              && request.resource.data.bowlingFirstTeamId is string
+            )
+          )
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isTimestamp(request.resource.data.updatedAt);
+
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}
